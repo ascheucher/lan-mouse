@@ -26,7 +26,7 @@ fn main() {
         .expect("failed to build runtime");
 
     runtime.block_on(async {
-        let mut emulation = InputEmulation::new(Some(Backend::Wlroots))
+        let mut emulation = InputEmulation::new(Some(Backend::Wlroots), Default::default())
             .await
             .expect("this example requires a running wlroots compositor");
         emulation.create(0).await;
