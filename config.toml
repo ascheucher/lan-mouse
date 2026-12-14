@@ -9,6 +9,8 @@ port = 4242
 [input_post_processing]
 # scale relative pointer motion received from other devices
 mouse_sensitivity = 1.0
+# scale scroll events received from other devices
+scroll_sensitivity = 1.0
 # invert scroll events received from other devices
 invert_scroll = false
 

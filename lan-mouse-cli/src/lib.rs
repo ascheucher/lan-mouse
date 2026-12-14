@@ -65,6 +65,8 @@ enum CliSubcommand {
     },
     /// set mouse sensitivity
     SetMouseSensitivity { mouse_sensitivity: f64 },
+    /// set scroll sensitivity
+    SetScrollSensitivity { scroll_sensitivity: f64 },
     /// set position
     SetPosition { id: ClientHandle, pos: Position },
     /// set ips
@@ -164,6 +166,10 @@ async fn execute(cmd: CliSubcommand) -> Result<(), CliError> {
             tx.request(FrontendRequest::UpdateMouseSensitivity(mouse_sensitivity))
                 .await?
         }
+        CliSubcommand::SetScrollSensitivity { scroll_sensitivity } => {
+            tx.request(FrontendRequest::UpdateScrollSensitivity(scroll_sensitivity))
+                .await?
+        }
         CliSubcommand::SetPosition { id, pos } => {
             tx.request(FrontendRequest::UpdatePosition(id, pos)).await?
         }
@@ -217,6 +223,19 @@ mod tests {
             args.command,
             CliSubcommand::SetMouseSensitivity {
                 mouse_sensitivity: 1.5,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_scroll_sensitivity_value() {
+        let args = CliArgs::try_parse_from(["lan-mouse-cli", "set-scroll-sensitivity", "0.5"])
+            .expect("valid scroll sensitivity command");
+
+        assert_eq!(
+            args.command,
+            CliSubcommand::SetScrollSensitivity {
+                scroll_sensitivity: 0.5,
             }
         );
     }

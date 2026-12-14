@@ -74,9 +74,10 @@ struct ConfigToml {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct InputConfig {
-    // TODO: implement scroll_sensitivity and mouse_acceleration
+    // TODO: implement mouse_acceleration
     invert_scroll: Option<bool>,
     mouse_sensitivity: Option<f64>,
+    scroll_sensitivity: Option<f64>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
@@ -501,6 +502,14 @@ impl Config {
             .as_ref()
             .and_then(|c| c.input_post_processing.as_ref())
             .and_then(|i| i.mouse_sensitivity)
+            .unwrap_or(1.0)
+    }
+
+    pub fn scroll_sensitivity(&self) -> f64 {
+        self.config_toml
+            .as_ref()
+            .and_then(|c| c.input_post_processing.as_ref())
+            .and_then(|i| i.scroll_sensitivity)
             .unwrap_or(1.0)
     }
 

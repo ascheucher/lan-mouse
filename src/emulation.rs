@@ -73,18 +73,15 @@ enum EmulationRequest {
     Terminate,
     UpdateScrollingInversion(bool),
     UpdateMouseSensitivity(f64),
+    UpdateScrollSensitivity(f64),
 }
 
 impl Emulation {
     pub(crate) fn new(
         backend: Option<input_emulation::Backend>,
         listener: LanMouseListener,
-        input_config: (bool, f64),
+        input_config: InputConfig,
     ) -> Self {
-        let input_config = InputConfig {
-            invert_scroll: input_config.0,
-            mouse_sensitivity: input_config.1,
-        };
         let emulation_proxy = EmulationProxy::new(backend, input_config);
         let (request_tx, request_rx) = channel();
         let (event_tx, event_rx) = channel();
@@ -129,6 +126,14 @@ impl Emulation {
     pub(crate) fn request_mouse_sensitivity_change(&self, mouse_sensitivity: f64) {
         self.request_tx
             .send(EmulationRequest::UpdateMouseSensitivity(mouse_sensitivity))
+            .expect("channel closed")
+    }
+
+    pub(crate) fn request_scroll_sensitivity_change(&self, scroll_sensitivity: f64) {
+        self.request_tx
+            .send(EmulationRequest::UpdateScrollSensitivity(
+                scroll_sensitivity,
+            ))
             .expect("channel closed")
     }
 
@@ -224,6 +229,10 @@ impl ListenTask {
                     }
                     EmulationRequest::UpdateMouseSensitivity(mouse_sensitivity) => {
                         self.emulation_proxy.input_config.mouse_sensitivity = mouse_sensitivity;
+                        self.emulation_proxy.update_config();
+                    }
+                    EmulationRequest::UpdateScrollSensitivity(scroll_sensitivity) => {
+                        self.emulation_proxy.input_config.scroll_sensitivity = scroll_sensitivity;
                         self.emulation_proxy.update_config();
                     }
                     EmulationRequest::ChangePort(port) => {

@@ -73,6 +73,7 @@ impl Display for Backend {
 pub struct InputConfig {
     pub invert_scroll: bool,
     pub mouse_sensitivity: f64,
+    pub scroll_sensitivity: f64,
 }
 
 impl Default for InputConfig {
@@ -80,12 +81,37 @@ impl Default for InputConfig {
         Self {
             invert_scroll: false,
             mouse_sensitivity: 1.0,
+            scroll_sensitivity: 1.0,
         }
     }
 }
 
-fn post_process_event(event: Event, config: InputConfig) -> Event {
-    match event {
+/// fractional part of scaled discrete scroll events, carried over
+/// to the next event of the same axis so that no distance is lost
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ScrollRemainder([f64; 2]);
+
+impl ScrollRemainder {
+    /// scale a discrete (v120) scroll value, returning the integral part
+    fn scale(&mut self, axis: u8, value: i32, factor: f64) -> i32 {
+        let remainder = &mut self.0[usize::from(axis != 0)];
+        let scaled = f64::from(value) * factor + *remainder;
+        let integral = scaled.trunc();
+        *remainder = scaled - integral;
+        integral as i32
+    }
+}
+
+/// apply the configured transformations to a received event.
+/// Returns `None` if nothing is left to emulate.
+fn post_process_event(
+    event: Event,
+    config: InputConfig,
+    scroll_remainder: &mut ScrollRemainder,
+) -> Option<Event> {
+    let scroll_direction = if config.invert_scroll { -1.0 } else { 1.0 };
+    let scroll_factor = scroll_direction * config.scroll_sensitivity;
+    let event = match event {
         Event::Pointer(PointerEvent::Motion { time, dx, dy }) => {
             Event::Pointer(PointerEvent::Motion {
                 time,
@@ -93,27 +119,31 @@ fn post_process_event(event: Event, config: InputConfig) -> Event {
                 dy: dy * config.mouse_sensitivity,
             })
         }
-        Event::Pointer(PointerEvent::AxisDiscrete120 { axis, value }) if config.invert_scroll => {
-            Event::Pointer(PointerEvent::AxisDiscrete120 {
-                axis,
-                value: -value,
-            })
+        Event::Pointer(PointerEvent::AxisDiscrete120 { axis, value }) if scroll_factor != 1.0 => {
+            let value = scroll_remainder.scale(axis, value, scroll_factor);
+            if value == 0 {
+                // less than one unit: accumulated in the remainder
+                return None;
+            }
+            Event::Pointer(PointerEvent::AxisDiscrete120 { axis, value })
         }
-        Event::Pointer(PointerEvent::Axis { time, axis, value }) if config.invert_scroll => {
+        Event::Pointer(PointerEvent::Axis { time, axis, value }) if scroll_factor != 1.0 => {
             Event::Pointer(PointerEvent::Axis {
                 time,
                 axis,
-                value: -value,
+                value: value * scroll_factor,
             })
         }
         _ => event,
-    }
+    };
+    Some(event)
 }
 
 pub struct InputEmulation {
     emulation: Box<dyn Emulation>,
     handles: HashSet<EmulationHandle>,
     input_config: InputConfig,
+    scroll_remainder: ScrollRemainder,
     pressed_keys: HashMap<EmulationHandle, HashSet<u32>>,
 }
 
@@ -140,6 +170,7 @@ impl InputEmulation {
         Ok(Self {
             emulation,
             input_config,
+            scroll_remainder: ScrollRemainder::default(),
             handles: HashSet::new(),
             pressed_keys: HashMap::new(),
         })
@@ -190,7 +221,10 @@ impl InputEmulation {
         event: Event,
         handle: EmulationHandle,
     ) -> Result<(), EmulationError> {
-        let event = post_process_event(event, self.input_config);
+        let Some(event) = post_process_event(event, self.input_config, &mut self.scroll_remainder)
+        else {
+            return Ok(());
+        };
         match event {
             Event::Keyboard(KeyboardEvent::Key { key, state, .. }) => {
                 // prevent double pressed / released keys
@@ -262,6 +296,7 @@ impl InputEmulation {
 
     pub fn update_config(&mut self, input_config: InputConfig) {
         self.input_config = input_config;
+        self.scroll_remainder = ScrollRemainder::default();
     }
 
     /// update the pressed_keys for the given handle
@@ -310,12 +345,12 @@ mod tests {
         };
 
         assert_eq!(
-            post_process_event(event, config),
-            Event::Pointer(PointerEvent::Motion {
+            post_process_event(event, config, &mut ScrollRemainder::default()),
+            Some(Event::Pointer(PointerEvent::Motion {
                 time: 42,
                 dx: 4.5,
                 dy: -6.0,
-            })
+            }))
         );
     }
 
@@ -334,12 +369,13 @@ mod tests {
                     value: 2.5,
                 }),
                 config,
+                &mut ScrollRemainder::default(),
             ),
-            Event::Pointer(PointerEvent::Axis {
+            Some(Event::Pointer(PointerEvent::Axis {
                 time: 7,
                 axis: 0,
                 value: -2.5,
-            })
+            }))
         );
         assert_eq!(
             post_process_event(
@@ -348,11 +384,12 @@ mod tests {
                     value: 120,
                 }),
                 config,
+                &mut ScrollRemainder::default(),
             ),
-            Event::Pointer(PointerEvent::AxisDiscrete120 {
+            Some(Event::Pointer(PointerEvent::AxisDiscrete120 {
                 axis: 1,
                 value: -120,
-            })
+            }))
         );
     }
 
@@ -370,9 +407,88 @@ mod tests {
                 InputConfig {
                     invert_scroll: true,
                     mouse_sensitivity: 2.0,
+                    scroll_sensitivity: 0.5,
                 },
+                &mut ScrollRemainder::default(),
             ),
-            event
+            Some(event)
         );
+    }
+
+    #[test]
+    fn post_processing_scales_continuous_scrolling() {
+        let config = InputConfig {
+            scroll_sensitivity: 0.5,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            post_process_event(
+                Event::Pointer(PointerEvent::Axis {
+                    time: 7,
+                    axis: 0,
+                    value: 3.0,
+                }),
+                config,
+                &mut ScrollRemainder::default(),
+            ),
+            Some(Event::Pointer(PointerEvent::Axis {
+                time: 7,
+                axis: 0,
+                value: 1.5,
+            }))
+        );
+    }
+
+    #[test]
+    fn post_processing_combines_scroll_sensitivity_and_inversion() {
+        let config = InputConfig {
+            invert_scroll: true,
+            scroll_sensitivity: 0.25,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            post_process_event(
+                Event::Pointer(PointerEvent::AxisDiscrete120 {
+                    axis: 0,
+                    value: 120,
+                }),
+                config,
+                &mut ScrollRemainder::default(),
+            ),
+            Some(Event::Pointer(PointerEvent::AxisDiscrete120 {
+                axis: 0,
+                value: -30,
+            }))
+        );
+    }
+
+    #[test]
+    fn post_processing_carries_discrete_scroll_remainder_per_axis() {
+        let config = InputConfig {
+            scroll_sensitivity: 0.4,
+            ..Default::default()
+        };
+        let mut remainder = ScrollRemainder::default();
+        let mut scroll = |axis, value| {
+            post_process_event(
+                Event::Pointer(PointerEvent::AxisDiscrete120 { axis, value }),
+                config,
+                &mut remainder,
+            )
+            .map(|e| match e {
+                Event::Pointer(PointerEvent::AxisDiscrete120 { value, .. }) => value,
+                e => panic!("unexpected event: {e:?}"),
+            })
+        };
+
+        // 0.4 + 0.4 are dropped, the third event completes one unit
+        assert_eq!(scroll(0, 1), None);
+        assert_eq!(scroll(0, 1), None);
+        assert_eq!(scroll(0, 1), Some(1));
+        // the other axis accumulates independently
+        assert_eq!(scroll(1, -2), None);
+        assert_eq!(scroll(1, -2), Some(-1));
     }
 }

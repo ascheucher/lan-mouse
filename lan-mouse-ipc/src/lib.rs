@@ -266,9 +266,11 @@ pub enum FrontendRequest {
     UpdateLeaveHook(u64, Option<String>),
     /// save config file
     SaveConfiguration,
-    /// update the input post-processing settings (invert-scroll, mouse_sensitivity)
+    /// update the input post-processing settings
+    /// (invert_scroll, mouse_sensitivity, scroll_sensitivity)
     UpdateScrollingInversion(bool),
     UpdateMouseSensitivity(f64),
+    UpdateScrollSensitivity(f64),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

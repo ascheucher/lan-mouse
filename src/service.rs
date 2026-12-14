@@ -103,7 +103,11 @@ impl Service {
         let emulation = Emulation::new(
             emulation_backend,
             listener,
-            (config.invert_scroll(), config.mouse_sensitivity()),
+            input_emulation::InputConfig {
+                invert_scroll: config.invert_scroll(),
+                mouse_sensitivity: config.mouse_sensitivity(),
+                scroll_sensitivity: config.scroll_sensitivity(),
+            },
         );
 
         // create dns resolver
@@ -228,6 +232,9 @@ impl Service {
             FrontendRequest::UpdateMouseSensitivity(mouse_sensitivity) => {
                 self.update_mouse_sensitivity(mouse_sensitivity)
             }
+            FrontendRequest::UpdateScrollSensitivity(scroll_sensitivity) => {
+                self.update_scroll_sensitivity(scroll_sensitivity)
+            }
         }
     }
 
@@ -271,6 +278,7 @@ impl Service {
         self.capture.set_release_bind(release_bind);
         self.update_scrolling_inversion(self.config.invert_scroll());
         self.update_mouse_sensitivity(self.config.mouse_sensitivity());
+        self.update_scroll_sensitivity(self.config.scroll_sensitivity());
         let authorized_keys = self.config.authorized_fingerprints();
         self.authorized_keys
             .write()
@@ -614,6 +622,11 @@ impl Service {
     fn update_mouse_sensitivity(&mut self, mouse_sensitivity: f64) {
         self.emulation
             .request_mouse_sensitivity_change(mouse_sensitivity);
+    }
+
+    fn update_scroll_sensitivity(&mut self, scroll_sensitivity: f64) {
+        self.emulation
+            .request_scroll_sensitivity_change(scroll_sensitivity);
     }
 
     fn spawn_hook_command(&self, handle: ClientHandle, kind: HookKind) {

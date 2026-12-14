@@ -399,6 +399,8 @@ port = 4242
 [input_post_processing]
 # scale relative pointer motion (defaults to 1.0)
 mouse_sensitivity = 1.0
+# scale continuous and discrete scrolling (defaults to 1.0)
+scroll_sensitivity = 1.0
 # invert continuous and discrete scrolling (defaults to false)
 invert_scroll = false
 
@@ -432,10 +434,11 @@ port = 4242
 
 Where `left` can be either `left`, `right`, `top` or `bottom`.
 Input post-processing is configured on the receiving device and applies only to
-events emulated there. Both options can also be changed at runtime:
+events emulated there. The options can also be changed at runtime:
 
 ```sh
 lan-mouse cli set-mouse-sensitivity 1.5
+lan-mouse cli set-scroll-sensitivity 0.5
 lan-mouse cli invert-scrolling true
 ```
 
